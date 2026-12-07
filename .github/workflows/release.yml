@@ -1,4 +1,5 @@
 # Asciiverse release workflow (tag v*-av.N or run by hand with a tag)
+# (see PATCHES.md, "Build")
 # Builds cacafire and cacademo for the Asciiverse catalog: one archive per
 # title and target, <id>-<target>.tar.gz (.zip on Windows), plus SHA256SUMS,
 # attached to a GitHub release (hub/catalog/SCHEMA.md, release.source =
