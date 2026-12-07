@@ -25,6 +25,7 @@
 #endif
 
 #include "caca.h"
+#include "av-quit.h"
 
 enum action { PREPARE, INIT, UPDATE, RENDER, FREE };
 
@@ -64,6 +65,33 @@ void (*fn[])(enum action, caca_canvas_t *) =
 /* Global variables */
 static int frame = 0;
 
+/* The effects are dealt like a shuffled deck: each one plays once before
+ * any plays again, and a new deck never starts with the effect just shown. */
+static int deck[DEMOS], deck_left = 0;
+
+static int next_demo(int current)
+{
+    int i, j, t;
+
+    if(deck_left == 0)
+    {
+        for(i = 0; i < (int)DEMOS; i++)
+            deck[i] = i;
+        for(i = DEMOS - 1; i > 0; i--)
+        {
+            j = caca_rand(0, i + 1);
+            t = deck[i]; deck[i] = deck[j]; deck[j] = t;
+        }
+        /* deck[DEMOS - 1] is dealt first */
+        if(DEMOS > 1 && deck[DEMOS - 1] == current)
+        {
+            t = deck[0]; deck[0] = deck[DEMOS - 1]; deck[DEMOS - 1] = t;
+        }
+        deck_left = DEMOS;
+    }
+    return deck[--deck_left];
+}
+
 int main(int argc, char **argv)
 {
     static caca_display_t *dp;
@@ -72,6 +100,8 @@ int main(int argc, char **argv)
     int demo, next = -1, paused = 0, next_transition = DEMO_FRAMES;
     unsigned int i;
     int tmode = caca_rand(0, TRANSITION_COUNT);
+
+    av_quit_install();
 
     /* Set up two canvases, a mask, and attach a display to the front one */
     frontcv = caca_create_canvas(0, 0);
@@ -94,10 +124,10 @@ int main(int argc, char **argv)
         fn[i](PREPARE, frontcv);
 
     /* Choose a demo at random */
-    demo = caca_rand(0, DEMOS);
+    demo = next_demo(-1);
     fn[demo](INIT, frontcv);
 
-    for(;;)
+    while(!av_should_quit())
     {
         /* Handle events */
         caca_event_t ev;
@@ -107,19 +137,23 @@ int main(int argc, char **argv)
             if(caca_get_event_type(&ev) == CACA_EVENT_QUIT)
                 goto end;
 
+            /* Space pauses, Enter, Tab or n moves on to the next effect,
+             * any other key quits. */
             switch(caca_get_event_key_ch(&ev))
             {
-                case CACA_KEY_ESCAPE:
-                case CACA_KEY_CTRL_C:
-                case CACA_KEY_CTRL_Z:
-                    goto end;
                 case ' ':
                     paused = !paused;
                     break;
                 case '\r':
+                case '\n':
+                case '\t':
+                case 'n':
+                case 'N':
                     if(next == -1)
                         next_transition = frame;
                     break;
+                default:
+                    goto end;
             }
         }
 
@@ -138,9 +172,7 @@ int main(int argc, char **argv)
         /* Handle transitions */
         if(frame == next_transition)
         {
-            next = caca_rand(0, DEMOS);
-            if(next == demo)
-                next = (next + 1) % DEMOS;
+            next = next_demo(demo);
             fn[next](INIT, backcv);
         }
         else if(frame == next_transition + TRANSITION_FRAMES)
@@ -844,8 +876,11 @@ void matrix(enum action action, caca_canvas_t *cv)
                     fg = CACA_DARKGRAY;
                 caca_set_color_ansi(cv, fg, CACA_BLACK);
 
+                /* y - j goes below 0 above the top row: keep the index
+                 * in the string (C's % keeps the sign) */
                 caca_put_char(cv, x, y - j,
-                               drop[i].str[(y - j) % drop[i].len]);
+                               drop[i].str[((y - j) % drop[i].len
+                                            + drop[i].len) % drop[i].len]);
             }
         }
         break;

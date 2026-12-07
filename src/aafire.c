@@ -28,6 +28,7 @@
 #   include <string.h>
 #endif
 #include "caca.h"
+#include "av-quit.h"
 #else
 #include <stdio.h>
 #include "aalib.h"
@@ -43,6 +44,7 @@ static int XSIZ, YSIZ;
 static caca_dither_t *caca_dither;
 static char *bitmap;
 static int paused = 0;
+static int fire_w = -1, fire_h = -1; /* canvas size the fire was made for */
 #else
 static aa_context *context;
 static aa_renderparams *params;
@@ -93,11 +95,9 @@ static void
 initialize (void)
 {
   int i;
-#ifdef LIBCACA
-  uint32_t r[256], g[256], b[256], a[256];
-#endif
 
 #ifdef LIBCACA
+  av_quit_install ();
   cv = caca_create_canvas(80, 32);
   if (!cv)
     {
@@ -111,8 +111,6 @@ initialize (void)
       exit (1);
     }
   caca_set_display_time(dp, 10000);
-  XSIZ = caca_get_canvas_width(cv) * 2;
-  YSIZ = caca_get_canvas_height(cv) * 2 - 4;
 #else
   context = aa_autoinit (&aa_defparams);
   if (context == NULL)
@@ -124,36 +122,69 @@ initialize (void)
   params = aa_getrenderparams ();
 #endif
 
+#ifndef LIBCACA
   for (i = 0; i < 256; i++)
-#ifdef LIBCACA
-  {
-    r[i] = pal[i * 3] * 64;
-    g[i] = pal[i * 3 + 1] * 64;
-    b[i] = pal[i * 3 + 2] * 64;
-    a[i] = 0xfff;
-  }
-#else
     aa_setpalette (palette, i, pal[i * 3] * 4,
                    pal[i * 3 + 1] * 4, pal[i * 3 + 2] * 4);
 #endif
 
-#ifdef LIBCACA
-  caca_dither = caca_create_dither(8, XSIZ, YSIZ - 2, XSIZ, 0, 0, 0, 0);
-  caca_set_dither_palette(caca_dither, r, g, b, a);
-  bitmap = malloc(4 * caca_get_canvas_width(cv)
-                    * caca_get_canvas_height(cv));
-  memset(bitmap, 0, 4 * caca_get_canvas_width(cv)
-                      * caca_get_canvas_height(cv));
-#else
+#ifndef LIBCACA
   aa_hidecursor (context);
+#else
+  (void)i;
 #endif
 }
+
+#ifdef LIBCACA
+static void gentable (void);
+
+/* Make the fire buffer and its dither for the canvas as it is now: at
+ * start and again after every resize, so the flames keep their grain
+ * instead of being stretched. Below about 4x4 the buffer stays at a
+ * minimum size and is scaled down to the canvas. */
+static void
+setup_fire (void)
+{
+  uint32_t r[256], g[256], b[256], a[256];
+  int i, w = caca_get_canvas_width(cv), h = caca_get_canvas_height(cv);
+
+  fire_w = w;
+  fire_h = h;
+  XSIZ = w * 2 < 8 ? 8 : w * 2;
+  YSIZ = h * 2 - 4 < 8 ? 8 : h * 2 - 4;
+
+  for (i = 0; i < 256; i++)
+    {
+      r[i] = pal[i * 3] * 64;
+      g[i] = pal[i * 3 + 1] * 64;
+      b[i] = pal[i * 3 + 2] * 64;
+      a[i] = 0xfff;
+    }
+  if (caca_dither)
+    caca_free_dither(caca_dither);
+  caca_dither = caca_create_dither(8, XSIZ, YSIZ - 2, XSIZ, 0, 0, 0, 0);
+  caca_set_dither_palette(caca_dither, r, g, b, a);
+  free(bitmap);
+  /* Rows 0 to YSIZ - 1 are drawn, YSIZ to YSIZ + 2 seed and feed the
+   * flames: XSIZ * (YSIZ + 4), as upstream's 4 * width * height. */
+  bitmap = calloc((size_t)XSIZ * (YSIZ + 4), 1);
+  if (!bitmap)
+    {
+      caca_free_display(dp);
+      fprintf (stderr, "cacafire: out of memory\n");
+      exit (1);
+    }
+  gentable ();
+}
+#endif
 static void
 uninitialize (void)
 {
 #ifdef LIBCACA
   caca_free_display(dp);
   caca_free_canvas(cv);
+  caca_free_dither(caca_dither);
+  free(bitmap);
 #else
   aa_close (context);
 #endif
@@ -258,10 +289,11 @@ game (void)
 #ifndef LIBCACA
   int event;
 #endif
-  gentable ();
 #ifdef LIBCACA
-  for(;;)
+  setup_fire ();
+  while (!av_should_quit ())
 #else
+  gentable ();
   while (!(event = aa_getevent (context, 0)) || event == AA_RESIZE)
 #endif
     {
@@ -271,14 +303,15 @@ game (void)
         {
           if (caca_get_event_type(&ev) & CACA_EVENT_QUIT)
             return;
-          switch(caca_get_event_key_ch(&ev))
-            {
-                case CACA_KEY_CTRL_C:
-                case CACA_KEY_CTRL_Z:
-                case CACA_KEY_ESCAPE: return;
-                case ' ': paused = !paused;
-            }
+          /* Space pauses; any other key puts the fire out. */
+          if (caca_get_event_key_ch(&ev) == ' ')
+            paused = !paused;
+          else
+            return;
         }
+      if (caca_get_canvas_width(cv) != fire_w
+          || caca_get_canvas_height(cv) != fire_h)
+        setup_fire ();
 #endif
       drawfire ();
     }
