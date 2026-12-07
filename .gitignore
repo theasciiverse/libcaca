@@ -103,3 +103,8 @@ tools/optipal
 tools/makefont
 tools/sortchars
 
+
+# Asciiverse build
+/out/
+/stage/
+/dist/
