@@ -102,3 +102,9 @@ and canonical mode back. Tests and recordings ran under
   aarch64), macOS (Intel and Apple silicon) and Windows on a pushed
   `*-av.*` tag and attaches the archives and `SHA256SUMS` to a release.
   Upstream's Travis files are left as they are.
+
+- **macOS archives carried over.** The macOS archives in v0.99.beta20+20260814-av.2 are the ones
+  from v0.99.beta20+20260814-av.1, unchanged: that release changed only Windows, and GitHub's
+  Mac runners were oversubscribed. The workflow's `macos` job is off
+  (`if: ${{ false }}`) and `macos-carry` downloads them instead; remove the
+  `if` to build them again.
