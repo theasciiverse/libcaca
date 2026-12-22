@@ -22,6 +22,10 @@ if [ -n "${HOST:-}" ]; then
   drivers="--host=$HOST --enable-win32 --disable-ncurses"
   # the programs link the static library, not a DLL's import stubs
   cflags="$cflags -DCACA_STATIC"
+  # llvm-mingw (ARM64) has sprintf_s and vsnprintf_s only as inlines in
+  # <stdio.h>, which configure's link test does not see; libcaca's own
+  # stand-ins would then clash with them
+  case "$HOST" in aarch64-*) export ac_cv_func_vsnprintf_s=yes ac_cv_func_sprintf_s=yes ;; esac
 else
   drivers="--enable-ncurses --disable-win32"
 fi

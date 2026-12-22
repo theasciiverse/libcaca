@@ -87,7 +87,11 @@ and canonical mode back. Tests and recordings ran under
   macOS links ncurses 6.5 built static in the workflow, reading the
   system's terminfo; Windows is cross-built with MinGW (`-DCACA_STATIC`, as
   the programs link the static library) and its console driver, built in a
-  container here, not run.
+  container here, not run. Windows ARM64 (since v0.99.beta20+20260814-av.2)
+  is cross-built the same way with llvm-mingw 20261202; its `<stdio.h>`
+  has `sprintf_s` and `vsnprintf_s` only as inlines, which configure's
+  link test misses, so `build.sh` tells configure they exist and
+  libcaca's own stand-ins (`caca/string.c`, `caca/figfont.c`) stay out.
 - `package.sh` makes one archive per title and target,
   `cacafire-<target>` and `cacademo-<target>`, as the catalog expects.
 - `record-preview.sh` records each 100x30 preview through tmux and

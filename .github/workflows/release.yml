@@ -9,8 +9,9 @@
 # Linux builds run in Alpine and link libcaca and ncursesw statically, so the
 # binaries carry the -musl triple av looks for first and need nothing on the
 # player's machine. macOS links ncurses 6.5 statically, built here and
-# reading the system's /usr/share/terminfo. Windows is cross-built with
-# MinGW against libcaca's own Windows console driver. Each job has a time
+# reading the system's /usr/share/terminfo. Windows is cross-built against
+# libcaca's own Windows console driver: x64 with MinGW-w64, ARM64 with
+# llvm-mingw. Each job has a time
 # limit, and the release publishes whatever built.
 
 name: release
@@ -111,10 +112,20 @@ jobs:
           path: dist/*
 
   windows:
+    # cross-built on Linux: apt's MinGW-w64 for x64, llvm-mingw (pinned) for
+    # ARM64
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { target: x86_64-pc-windows-gnu, host: x86_64-w64-mingw32 }
+          - { target: aarch64-pc-windows-gnu, host: aarch64-w64-mingw32 }
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     env:
-      TARGET: x86_64-pc-windows-gnu
+      TARGET: ${{ matrix.target }}
+      LLVM_MINGW: llvm-mingw-20261202-ucrt-ubuntu-22.04-x86_64
+      LLVM_MINGW_SHA256: a6e2251b0e80035795726afe6b8f5be7c095826ff28434188ce18c4b82f0802b
     steps:
       - uses: actions/checkout@v4
         with:
@@ -123,8 +134,17 @@ jobs:
       - name: Build and package
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq gcc-mingw-w64-x86-64 g++-mingw-w64-x86-64 autoconf automake libtool zip
-          HOST=x86_64-w64-mingw32 EXE=.exe STATIC=1 STRIP=x86_64-w64-mingw32-strip \
+          sudo apt-get install -y -qq autoconf automake libtool zip
+          if [ "${{ matrix.host }}" = x86_64-w64-mingw32 ]; then
+            sudo apt-get install -y -qq gcc-mingw-w64-x86-64 g++-mingw-w64-x86-64
+          else
+            curl -fsSL -o "$RUNNER_TEMP/llvm-mingw.tar.xz" \
+              "https://github.com/mstorsjo/llvm-mingw/releases/download/20261202/$LLVM_MINGW.tar.xz"
+            echo "$LLVM_MINGW_SHA256  $RUNNER_TEMP/llvm-mingw.tar.xz" | sha256sum -c
+            tar -xJf "$RUNNER_TEMP/llvm-mingw.tar.xz" -C "$RUNNER_TEMP"
+            export PATH="$RUNNER_TEMP/$LLVM_MINGW/bin:$PATH"
+          fi
+          HOST=${{ matrix.host }} EXE=.exe STATIC=1 STRIP=${{ matrix.host }}-strip \
             asciiverse/build.sh
           file out/cacafire.exe out/cacademo.exe
           asciiverse/package.sh $TARGET
